@@ -1,10 +1,15 @@
 /**
- * Übung – SQL Injection
- * ⚠️  ABSICHTLICH VERWUNDBAR – nur lokal starten:  npm run sqli
+ * Übung 2 – MUSTERLÖSUNG:  npm run sqli:loesung
+ *
+ * Änderungen gegenüber der verwundbaren Version:
+ *  1. Parametrisierte Queries (Platzhalter ?) statt String-Verkettung
+ *  2. Wildcards (%) werden an den PARAMETER angehängt, nicht in den SQL-Code geschrieben
+ *  3. Generische Fehlermeldungen an den Client, Details nur ins Server-Log
+ *  (4. In echten Systemen zusätzlich: Passwörter hashen, DB-User mit minimalen Rechten)
  */
 import express from "express";
-import { createDb } from "../lib/db.ts";
-import { mountStyles, page } from "../lib/html.ts";
+import { createDb } from "../../src/lib/db.ts";
+import { mountStyles, page } from "../../src/lib/html.ts";
 
 const PORT = 3002;
 const db = createDb();
@@ -14,6 +19,15 @@ mountStyles(app);
 
 type LoginRow = { id: number; username: string; role: string };
 type ProductRow = { name: string; price: number };
+
+// Statements einmal vorbereiten – der SQL-Code steht fest, Eingaben sind nur noch DATEN.
+const findUser = db.prepare("SELECT id, username, role FROM users WHERE username = ? AND password = ?");
+const searchProducts = db.prepare("SELECT name, price FROM products WHERE name LIKE ? ESCAPE '\\'");
+
+/** % und _ im Suchbegriff sollen wörtlich gemeint sein und keine Wildcards sein. */
+function escapeLike(s: string): string {
+  return s.replace(/[\\%_]/g, (c) => "\\" + c);
+}
 
 app.get("/", (_req, res) => {
   res.send(
@@ -29,8 +43,7 @@ app.get("/", (_req, res) => {
        <form method="get" action="/search">
          <label>Suchbegriff <input name="q" placeholder="z. B. Hoodie"></label>
          <button>Suchen</button>
-       </form>
-       <p class="hint">Die ausgeführten SQL-Statements erscheinen im Terminal des Servers.</p>`,
+       </form>`,
     ),
   );
 });
@@ -38,33 +51,23 @@ app.get("/", (_req, res) => {
 app.post("/login", (req, res) => {
   const username = String(req.body.username ?? "");
   const password = String(req.body.password ?? "");
-
-  // ⚠️ VERWUNDBAR: Benutzereingaben werden per String-Verkettung Teil des SQL-Codes
-  const sql = `SELECT id, username, role FROM users WHERE username = '${username}' AND password = '${password}'`;
-  console.log("[SQL]", sql);
-
   try {
-    const user = db.prepare(sql).get() as LoginRow | undefined;
+    const user = findUser.get(username, password) as LoginRow | undefined;
     if (user) {
       res.send(page("Login", `<p class="ok">Willkommen, ${user.username}! (Rolle: ${user.role})</p><a href="/">Zurück</a>`));
     } else {
       res.status(401).send(page("Login", `<p class="error">Login fehlgeschlagen.</p><a href="/">Zurück</a>`));
     }
   } catch (err) {
-    // ⚠️ Ebenfalls problematisch: interne Fehlerdetails landen beim Client
-    res.status(500).send(page("Fehler", `<pre>${(err as Error).message}\n\n${sql}</pre>`));
+    console.error("[login]", err); // Details nur ins Log
+    res.status(500).send(page("Fehler", `<p class="error">Es ist ein Fehler aufgetreten.</p>`));
   }
 });
 
 app.get("/search", (req, res) => {
-  const q = String(req.query.q ?? "");
-
-  // ⚠️ VERWUNDBAR
-  const sql = `SELECT name, price FROM products WHERE name LIKE '%${q}%'`;
-  console.log("[SQL]", sql);
-
+  const q = String(req.query.q ?? "").slice(0, 100); // zusätzlich: Länge begrenzen
   try {
-    const rows = db.prepare(sql).all() as ProductRow[];
+    const rows = searchProducts.all(`%${escapeLike(q)}%`) as ProductRow[];
     const tableRows = rows.map((r) => `<tr><td>${r.name}</td><td>${r.price}</td></tr>`).join("");
     res.send(
       page(
@@ -75,10 +78,11 @@ app.get("/search", (req, res) => {
       ),
     );
   } catch (err) {
-    res.status(500).send(page("Fehler", `<pre>${(err as Error).message}\n\n${sql}</pre>`));
+    console.error("[search]", err);
+    res.status(500).send(page("Fehler", `<p class="error">Es ist ein Fehler aufgetreten.</p>`));
   }
 });
 
 app.listen(PORT, "127.0.0.1", () => {
-  console.log(`⚠️  Verwundbarer SQLi-Server läuft auf http://127.0.0.1:${PORT}`);
+  console.log(`✅ Abgesicherter SQLi-Server (Lösung) läuft auf http://127.0.0.1:${PORT}`);
 });
