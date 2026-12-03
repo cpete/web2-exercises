@@ -1,0 +1,26 @@
+{
+  "name": "webtech2-security-uebungen",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Absichtlich verwundbare Übungsanwendungen für Web-Technologien 2 – NUR LOKAL ausführen!",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+
+    "access": "tsx src/access-control/server.ts",
+    "check:access": "tsx src/access-control/exploit.ts",
+    "attacker": "tsx src/access-control/attacker.ts"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.3",
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  }
+}
